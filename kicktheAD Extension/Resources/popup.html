@@ -1,11 +1,51 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="popup.css">
     <script type="module" src="popup.js"></script>
 </head>
 <body>
-    <strong>Hello World!</strong>
+    <header class="header">
+        <div class="brand">kickthe<span>AD</span></div>
+        <button id="powerBtn" class="power-btn active" title="Toggle Ad Blocking">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M12 2v10"/>
+                <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+            </svg>
+        </button>
+    </header>
+
+    <section class="site-card">
+        <div class="site-meta">
+            <div id="siteDomain" class="site-domain">Loading…</div>
+            <div id="siteStatus" class="site-status">Checking status</div>
+        </div>
+        <div id="statusDot" class="status-dot protected"></div>
+    </section>
+
+    <section class="actions">
+        <button id="pauseSiteBtn" class="action-btn">Pause on this site</button>
+        <button id="blockSiteBtn" class="action-btn danger">Block this site</button>
+        <button id="clearSiteBtn" class="action-btn subtle hidden">Remove site rule</button>
+    </section>
+
+    <section class="stats-grid">
+        <div class="stat">
+            <div id="ruleCount" class="stat-value">0</div>
+            <div class="stat-label">Network Rules</div>
+        </div>
+        <div class="stat">
+            <div id="cssCount" class="stat-value">0</div>
+            <div class="stat-label">CSS Selectors</div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <button id="syncBtn" class="link-btn">Sync Rules</button>
+        <span class="dot">•</span>
+        <button id="reloadBtn" class="link-btn">Reload Tab</button>
+    </footer>
 </body>
 </html>

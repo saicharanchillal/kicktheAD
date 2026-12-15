@@ -21,13 +21,38 @@
 
     "content_scripts": [{
         "js": [ "content.js" ],
-        "matches": [ "*://example.com/*" ]
+        "matches": [ "<all_urls>" ],
+        "run_at": "document_start",
+        "all_frames": true
+    }, {
+        "js": [ "youtube_adblock.js" ],
+        "matches": [ "*://*.youtube.com/*" ],
+        "run_at": "document_start",
+        "world": "MAIN"
+    }],
+
+    "web_accessible_resources": [{
+        "resources": [ "anti_adblock.js", "youtube_adblock.js" ],
+        "matches": [ "<all_urls>" ]
     }],
 
     "action": {
         "default_popup": "popup.html",
-        "default_icon": "images/toolbar-icon.svg"
+        "default_icon": "images/toolbar-icon.svg",
+        "default_title": "kicktheAD"
     },
 
-    "permissions": [ ]
+    "permissions": [
+        "declarativeNetRequest",
+        "declarativeNetRequestFeedback",
+        "storage",
+        "nativeMessaging",
+        "activeTab",
+        "tabs",
+        "alarms"
+    ],
+
+    "host_permissions": [
+        "<all_urls>"
+    ]
 }
