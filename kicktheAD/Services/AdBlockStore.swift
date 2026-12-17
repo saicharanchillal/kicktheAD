@@ -378,13 +378,10 @@ final class AdBlockStore {
             saveRemoteCache()
             config.lastUpdated = fetched.lastUpdated
             config.configVersion += 1
-            saveAndCompile()
+            saveAndCompile(syncToCloud: true)
             let remoteCount = fetched.domainsByKey.values.reduce(0) { $0 + $1.count }
             lastUpdateMessage = "Updated \(remoteCount) remote rules across \(fetched.domainsByKey.count) lists"
         } else {
-            config.lastUpdated = Date()
-            saveConfigOnly()
-            compileAndPersist()
             lastUpdateMessage = "Using built-in rules (offline or remote list unreachable)"
         }
 
@@ -397,7 +394,13 @@ final class AdBlockStore {
 
         guard config.isEnabled(.backgroundUpdates) else { return }
 
+        let staleInterval: TimeInterval = 6 * 60 * 60
+        let needsImmediateRefresh = Date().timeIntervalSince(remoteCache.lastUpdated) > staleInterval
+
         backgroundUpdateTask = Task { [weak self] in
+            if needsImmediateRefresh {
+                await self?.updateFiltersNow()
+            }
             while !Task.isCancelled {
                 // Check every 6 hours while the app runs
                 try? await Task.sleep(for: .seconds(6 * 60 * 60))
@@ -421,9 +424,12 @@ final class AdBlockStore {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            if let data = try? encoder.encode(config) {
-                try? data.write(to: url, options: .atomic)
+            do {
+                let data = try encoder.encode(config)
+                try data.write(to: url, options: .atomic)
                 lastUpdateMessage = "Exported rules to \(url.lastPathComponent)"
+            } catch {
+                lastUpdateMessage = "Export failed: \(error.localizedDescription)"
             }
         }
     }

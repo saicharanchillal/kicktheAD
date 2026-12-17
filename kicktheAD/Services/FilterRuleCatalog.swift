@@ -346,6 +346,11 @@ enum FilterRuleCatalog {
             .map(\.domain)
             .sorted()
 
+        // Safari guarantees at least 5,000 dynamic DNR rules across all versions; cap bulk
+        // remote additions below this budget so essential built-in, YouTube, and HTTPS rules
+        // are never dropped.
+        let maxTotalRules = 4800
+
         func addDomainRule(
             domain: String,
             priority: Int,
@@ -356,8 +361,15 @@ enum FilterRuleCatalog {
             category: String
         ) {
             let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !trimmed.isEmpty, nextID <= 29000 else { return }
-            let urlFilter = trimmed.hasPrefix("/") ? trimmed : "||\(trimmed)^"
+            guard !trimmed.isEmpty, nextID <= maxTotalRules else { return }
+            let urlFilter: String
+            if trimmed.hasPrefix("/") {
+                urlFilter = trimmed
+            } else if trimmed.contains("/") {
+                urlFilter = "||\(trimmed)"
+            } else {
+                urlFilter = "||\(trimmed)^"
+            }
             rules.append(
                 DNRRule(
                     id: nextID,
@@ -384,7 +396,7 @@ enum FilterRuleCatalog {
             category: String
         ) {
             let trimmed = urlFilter.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, nextID <= 29000 else { return }
+            guard !trimmed.isEmpty, nextID <= maxTotalRules else { return }
             rules.append(
                 DNRRule(
                     id: nextID,
@@ -444,7 +456,7 @@ enum FilterRuleCatalog {
                 if rule.blockImages { typesToBlock.append("image") }
                 if rule.blockJavaScript { typesToBlock.append("script") }
                 if rule.blockFonts { typesToBlock.append("font") }
-                if !typesToBlock.isEmpty && nextID <= 29000 {
+                if !typesToBlock.isEmpty && nextID <= maxTotalRules {
                     rules.append(
                         DNRRule(
                             id: nextID,
@@ -459,9 +471,12 @@ enum FilterRuleCatalog {
                     nextID += 1
                     categoryCounts["Custom Rules", default: 0] += 1
                 }
-                let css = rule.customCSS.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !css.isEmpty {
-                    customSiteCSSList.append(CustomSiteCSS(domain: rule.domain, css: css, mode: rule.mode.rawValue))
+                let rawCSS = rule.customCSS.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rawCSS.isEmpty {
+                    let normalizedCSS = rawCSS.contains("{")
+                        ? rawCSS
+                        : "\(rawCSS) { display: none !important; }"
+                    customSiteCSSList.append(CustomSiteCSS(domain: rule.domain, css: normalizedCSS, mode: rule.mode.rawValue))
                 }
             }
         }
@@ -474,7 +489,7 @@ enum FilterRuleCatalog {
             let subresourceTypes = ["script", "image", "sub_frame", "xmlhttprequest", "ping", "media", "other", "stylesheet"]
 
             // Force HTTPS
-            if config.isEnabled(.forceHTTPS) && nextID <= 29000 {
+            if config.isEnabled(.forceHTTPS) && nextID <= maxTotalRules {
                 var excluded = pausedDomains
                 excluded.append(contentsOf: ["localhost", "127.0.0.1"])
                 rules.append(
@@ -493,20 +508,72 @@ enum FilterRuleCatalog {
                 categoryCounts[GeneralOption.forceHTTPS.title, default: 0] += 1
             }
 
+            // Global Resource-Type Toggles (placed before bulk domain lists so they are never truncated)
+            if config.isEnabled(.blockCustomWebfonts) && nextID <= maxTotalRules {
+                rules.append(
+                    DNRRule(
+                        id: nextID,
+                        priority: 80,
+                        action: DNRRuleAction(type: "block"),
+                        condition: DNRRuleCondition(
+                            resourceTypes: ["font"],
+                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
+                        )
+                    )
+                )
+                nextID += 1
+                categoryCounts[GeneralOption.blockCustomWebfonts.title, default: 0] += 1
+            }
+
+            if config.isEnabled(.dontLoadImages) && nextID <= maxTotalRules {
+                rules.append(
+                    DNRRule(
+                        id: nextID,
+                        priority: 80,
+                        action: DNRRuleAction(type: "block"),
+                        condition: DNRRuleCondition(
+                            resourceTypes: ["image"],
+                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
+                        )
+                    )
+                )
+                nextID += 1
+                categoryCounts[GeneralOption.dontLoadImages.title, default: 0] += 1
+            }
+
+            if config.isEnabled(.blockJavaScript) && nextID <= maxTotalRules {
+                rules.append(
+                    DNRRule(
+                        id: nextID,
+                        priority: 80,
+                        action: DNRRuleAction(type: "block"),
+                        condition: DNRRuleCondition(
+                            resourceTypes: ["script"],
+                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
+                        )
+                    )
+                )
+                nextID += 1
+                categoryCounts[GeneralOption.blockJavaScript.title, default: 0] += 1
+            }
+
             // Block Ads (includes English always)
             if config.isEnabled(.blockAds) {
-                var combined = Set(adDomains)
-                if let remote = remoteCache.domainsByKey["ads"] {
-                    combined.formUnion(remote.prefix(2500))
-                }
-                for domain in combined.sorted() {
-                    addDomainRule(domain: domain, priority: 100, resourceTypes: subresourceTypes, domainType: "thirdParty", category: GeneralOption.blockAds.title)
-                }
                 for pattern in adURLPatterns {
                     addURLFilterRule(urlFilter: pattern, priority: 90, resourceTypes: subresourceTypes, category: GeneralOption.blockAds.title)
                 }
                 for filter in youtubeAdURLFilters {
                     addURLFilterRule(urlFilter: filter, priority: 120, resourceTypes: subresourceTypes, category: GeneralOption.blockAds.title)
+                }
+                var combined = Set(adDomains)
+                if let remoteAds = remoteCache.domainsByKey["ads"] {
+                    combined.formUnion(remoteAds.prefix(1500))
+                }
+                if let remoteEnglish = remoteCache.domainsByKey["lang_en"] {
+                    combined.formUnion(remoteEnglish.prefix(1000))
+                }
+                for domain in combined.sorted() {
+                    addDomainRule(domain: domain, priority: 100, resourceTypes: subresourceTypes, domainType: "thirdParty", category: GeneralOption.blockAds.title)
                 }
                 cssSelectors.append(contentsOf: adSelectors)
                 youtubeCSSSelectors.append(contentsOf: youtubeAdSelectors)
@@ -525,7 +592,7 @@ enum FilterRuleCatalog {
             if config.isEnabled(.safeBrowsing) {
                 var combined = Set(malwareDomains)
                 if let remote = remoteCache.domainsByKey["malware"] {
-                    combined.formUnion(remote.prefix(1500))
+                    combined.formUnion(remote.prefix(700))
                 }
                 for domain in combined.sorted() {
                     addDomainRule(domain: domain, priority: 300, resourceTypes: ["main_frame", "sub_frame", "script", "xmlhttprequest"], category: GeneralOption.safeBrowsing.title)
@@ -536,7 +603,7 @@ enum FilterRuleCatalog {
             if config.isEnabled(.stopTrackingScripts) {
                 var combined = Set(trackingDomains)
                 if let remote = remoteCache.domainsByKey["tracking"] {
-                    combined.formUnion(remote.prefix(2000))
+                    combined.formUnion(remote.prefix(1100))
                 }
                 for domain in combined.sorted() {
                     addDomainRule(domain: domain, priority: 105, resourceTypes: ["script", "xmlhttprequest", "ping", "image", "sub_frame"], domainType: "thirdParty", category: GeneralOption.stopTrackingScripts.title)
@@ -563,55 +630,6 @@ enum FilterRuleCatalog {
                 for domain in miningDomains {
                     addDomainRule(domain: domain, priority: 250, resourceTypes: ["script", "websocket", "xmlhttprequest", "sub_frame"], category: GeneralOption.blockMining.title)
                 }
-            }
-
-            // Global Resource-Type Toggles
-            if config.isEnabled(.blockCustomWebfonts) && nextID <= 29000 {
-                rules.append(
-                    DNRRule(
-                        id: nextID,
-                        priority: 80,
-                        action: DNRRuleAction(type: "block"),
-                        condition: DNRRuleCondition(
-                            resourceTypes: ["font"],
-                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
-                        )
-                    )
-                )
-                nextID += 1
-                categoryCounts[GeneralOption.blockCustomWebfonts.title, default: 0] += 1
-            }
-
-            if config.isEnabled(.dontLoadImages) && nextID <= 29000 {
-                rules.append(
-                    DNRRule(
-                        id: nextID,
-                        priority: 80,
-                        action: DNRRuleAction(type: "block"),
-                        condition: DNRRuleCondition(
-                            resourceTypes: ["image"],
-                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
-                        )
-                    )
-                )
-                nextID += 1
-                categoryCounts[GeneralOption.dontLoadImages.title, default: 0] += 1
-            }
-
-            if config.isEnabled(.blockJavaScript) && nextID <= 29000 {
-                rules.append(
-                    DNRRule(
-                        id: nextID,
-                        priority: 80,
-                        action: DNRRuleAction(type: "block"),
-                        condition: DNRRuleCondition(
-                            resourceTypes: ["script"],
-                            excludedInitiatorDomains: pausedDomains.isEmpty ? nil : pausedDomains
-                        )
-                    )
-                )
-                nextID += 1
-                categoryCounts[GeneralOption.blockJavaScript.title, default: 0] += 1
             }
 
             // Cosmetic CSS Categories
@@ -641,7 +659,7 @@ enum FilterRuleCatalog {
                 let langName = RegionalLanguage.all.first(where: { $0.id == languageID })?.name ?? languageID
                 var domains = Set(regionalDomains[languageID] ?? [])
                 if let remote = remoteCache.domainsByKey["lang_\(languageID)"] {
-                    domains.formUnion(remote.prefix(800))
+                    domains.formUnion(remote.prefix(400))
                 }
                 for domain in domains.sorted() {
                     addDomainRule(domain: domain, priority: 95, resourceTypes: subresourceTypes, domainType: "thirdParty", category: "Regional: \(langName)")

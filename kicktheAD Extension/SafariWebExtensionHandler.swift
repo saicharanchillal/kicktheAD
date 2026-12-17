@@ -128,7 +128,7 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         config["configVersion"] = (config["configVersion"] as? Int ?? 1) + 1
         saveRawConfig(config)
 
-        // Immediately reflect paused/blocked domains in compiled payload so Safari applies changes right away
+        // Immediately reflect paused/blocked domains in compiled payload and DNR rules so Safari applies changes right away
         if var payload = (readCompiledPayload()["payload"] as? [String: Any]) {
             var paused = Set(payload["pausedDomains"] as? [String] ?? [])
             var blocked = Set(payload["blockedDomains"] as? [String] ?? [])
@@ -138,6 +138,54 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             if mode == "blocked" { blocked.insert(normalized) }
             payload["pausedDomains"] = Array(paused).sorted()
             payload["blockedDomains"] = Array(blocked).sorted()
+
+            if var siteCSS = payload["customSiteCSS"] as? [[String: Any]] {
+                siteCSS.removeAll { (($0["domain"] as? String) ?? "").lowercased() == normalized }
+                payload["customSiteCSS"] = siteCSS
+            }
+
+            if var rules = payload["rules"] as? [[String: Any]] {
+                let targetFilter = "||\(normalized)^"
+                rules.removeAll { rule in
+                    let priority = rule["priority"] as? Int ?? 0
+                    let condition = rule["condition"] as? [String: Any]
+                    let urlFilter = (condition?["urlFilter"] as? String ?? "").lowercased()
+                    let initiators = (condition?["initiatorDomains"] as? [String] ?? []).map { $0.lowercased() }
+                    if (priority == 1000 || priority == 900) && urlFilter == targetFilter {
+                        return true
+                    }
+                    if priority == 800 && initiators == [normalized] {
+                        return true
+                    }
+                    return false
+                }
+
+                let maxExistingID = rules.compactMap { $0["id"] as? Int }.max() ?? 0
+                let newRuleID = max(maxExistingID + 1, 1)
+                if mode == "paused" {
+                    rules.insert([
+                        "id": newRuleID,
+                        "priority": 1000,
+                        "action": ["type": "allowAllRequests"],
+                        "condition": [
+                            "urlFilter": targetFilter,
+                            "resourceTypes": ["main_frame"]
+                        ]
+                    ], at: 0)
+                } else if mode == "blocked" {
+                    rules.insert([
+                        "id": newRuleID,
+                        "priority": 900,
+                        "action": ["type": "block"],
+                        "condition": [
+                            "urlFilter": targetFilter,
+                            "resourceTypes": ["main_frame", "sub_frame", "xmlhttprequest", "script", "image"]
+                        ]
+                    ], at: 0)
+                }
+                payload["rules"] = rules
+            }
+
             payload["version"] = (payload["version"] as? Int ?? 1) + 1
             saveCompiledPayload(payload)
         }

@@ -11,9 +11,9 @@ import Foundation
 enum FilterUpdateService {
 
     private static let coreSources: [(key: String, url: String, maxDomains: Int)] = [
-        ("ads", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", 2500),
-        ("tracking", "https://easylist.to/easylist/easyprivacy.txt", 2000),
-        ("malware", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt", 1200)
+        ("ads", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", 1500),
+        ("tracking", "https://easylist.to/easylist/easyprivacy.txt", 1100),
+        ("malware", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt", 700)
     ]
 
     /// Downloads enabled core and regional filter lists and returns an updated cache.
@@ -22,9 +22,10 @@ enum FilterUpdateService {
         var errors: [String] = []
 
         var sources: [(key: String, url: String, maxDomains: Int)] = coreSources
-        for language in RegionalLanguage.all where enabledLanguageIDs.contains(language.id) {
+        for language in RegionalLanguage.all where language.isAlwaysIncluded || enabledLanguageIDs.contains(language.id) {
             if let remoteURL = language.remoteListURL {
-                sources.append(("lang_\(language.id)", remoteURL, 800))
+                let limit = language.isAlwaysIncluded ? 1000 : 400
+                sources.append(("lang_\(language.id)", remoteURL, limit))
             }
         }
 

@@ -247,9 +247,11 @@
                 if (document.readyState === "loading") {
                     document.addEventListener("DOMContentLoaded", () => {
                         setTimeout(restoreScrollLock, 600);
+                        setTimeout(restoreScrollLock, 1800);
                     }, { once: true });
                 } else {
                     setTimeout(restoreScrollLock, 600);
+                    setTimeout(restoreScrollLock, 1800);
                 }
             }
         } catch (_) {

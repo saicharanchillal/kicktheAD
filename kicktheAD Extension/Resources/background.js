@@ -4,10 +4,13 @@
 
 const NATIVE_HOST = "com.saicharan.kicktheAD.kicktheAD";
 const STORAGE_KEY = "kicktheAD_cached_payload";
+const APPLIED_VERSION_KEY = "kicktheAD_applied_version";
 const SYNC_ALARM = "kicktheAD_sync_alarm";
 
 let currentPayload = null;
-let lastAppliedVersion = -1;
+let lastAppliedVersion = null;
+let lastNativeSyncAt = 0;
+let activeSyncPromise = null;
 let sessionBlockedCount = 0;
 
 function normalizeDomain(raw) {
@@ -46,14 +49,81 @@ function sanitizeRule(rule) {
     };
 }
 
+function buildEffectiveRules(payload) {
+    const maxRules =
+        (browser.declarativeNetRequest &&
+            (browser.declarativeNetRequest.MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES ||
+             browser.declarativeNetRequest.MAX_NUMBER_OF_DYNAMIC_RULES)) ||
+        5000;
+
+    const rawRules = Array.isArray(payload.rules) ? payload.rules : [];
+    const baseRules = payload.masterEnabled
+        ? rawRules.filter((r) => r && r.priority !== 900 && r.priority !== 1000)
+        : [];
+
+    const pausedDomains = Array.isArray(payload.pausedDomains) ? payload.pausedDomains : [];
+    const blockedDomains = Array.isArray(payload.blockedDomains) ? payload.blockedDomains : [];
+
+    const usedIDs = new Set();
+    const sanitizedBase = [];
+    let maxID = 0;
+
+    for (const rule of baseRules) {
+        const clean = sanitizeRule(rule);
+        if (!usedIDs.has(clean.id)) {
+            usedIDs.add(clean.id);
+            if (clean.id > maxID) maxID = clean.id;
+            sanitizedBase.push(clean);
+        }
+    }
+
+    const customRules = [];
+    let nextID = maxID + 1;
+
+    if (payload.masterEnabled) {
+        for (const domain of pausedDomains) {
+            const normalized = normalizeDomain(domain);
+            if (!normalized) continue;
+            while (usedIDs.has(nextID)) nextID += 1;
+            usedIDs.add(nextID);
+            customRules.push({
+                id: nextID++,
+                priority: 1000,
+                action: { type: "allowAllRequests" },
+                condition: {
+                    urlFilter: `||${normalized}^`,
+                    resourceTypes: ["main_frame"]
+                }
+            });
+        }
+    }
+
+    for (const domain of blockedDomains) {
+        const normalized = normalizeDomain(domain);
+        if (!normalized) continue;
+        while (usedIDs.has(nextID)) nextID += 1;
+        usedIDs.add(nextID);
+        customRules.push({
+            id: nextID++,
+            priority: 900,
+            action: { type: "block" },
+            condition: {
+                urlFilter: `||${normalized}^`,
+                resourceTypes: ["main_frame", "sub_frame", "xmlhttprequest", "script", "image"]
+            }
+        });
+    }
+
+    const remainingBudget = Math.max(0, maxRules - customRules.length);
+    return customRules.concat(sanitizedBase.slice(0, remainingBudget));
+}
+
 async function applyDeclarativeRules(payload) {
     if (!browser.declarativeNetRequest) return;
     try {
         const existing = await browser.declarativeNetRequest.getDynamicRules();
         const removeRuleIds = existing.map((r) => r.id);
-
-        const rawRules = Array.isArray(payload.rules) ? payload.rules : [];
-        const addRules = rawRules.slice(0, 29000).map(sanitizeRule);
+        const addRules = buildEffectiveRules(payload);
 
         // Safari handles moderate batches smoothly; clear first then add in chunks,
         // isolating any rejected chunk so a single bad rule cannot drop the whole ruleset.
@@ -121,17 +191,39 @@ async function updateBadge(payload) {
     }
 }
 
-async function syncFromNative(force = false) {
+async function getStoredAppliedVersion() {
+    if (lastAppliedVersion !== null) return lastAppliedVersion;
+    try {
+        const stored = await browser.storage.local.get(APPLIED_VERSION_KEY);
+        if (stored && typeof stored[APPLIED_VERSION_KEY] === "number") {
+            lastAppliedVersion = stored[APPLIED_VERSION_KEY];
+            return lastAppliedVersion;
+        }
+    } catch (_) {}
+    return -1;
+}
+
+async function setStoredAppliedVersion(version) {
+    lastAppliedVersion = version;
+    try {
+        await browser.storage.local.set({ [APPLIED_VERSION_KEY]: version });
+    } catch (_) {}
+}
+
+async function performSync(force) {
     try {
         const response = await browser.runtime.sendNativeMessage(NATIVE_HOST, { action: "getConfig" });
+        lastNativeSyncAt = Date.now();
         if (response && response.ok && response.payload) {
             const payload = response.payload;
             currentPayload = payload;
             await browser.storage.local.set({ [STORAGE_KEY]: payload });
 
-            if (force || payload.version !== lastAppliedVersion) {
-                lastAppliedVersion = payload.version ?? 0;
+            const appliedVer = await getStoredAppliedVersion();
+            const incomingVer = payload.version ?? 0;
+            if (force || incomingVer !== appliedVer) {
                 await applyDeclarativeRules(payload);
+                await setStoredAppliedVersion(incomingVer);
             }
             await updateBadge(payload);
             return payload;
@@ -144,16 +236,37 @@ async function syncFromNative(force = false) {
         const stored = await browser.storage.local.get(STORAGE_KEY);
         if (stored && stored[STORAGE_KEY]) {
             currentPayload = stored[STORAGE_KEY];
-            await applyDeclarativeRules(currentPayload);
+            const appliedVer = await getStoredAppliedVersion();
+            const cachedVer = currentPayload.version ?? 0;
+            if (force || cachedVer !== appliedVer) {
+                await applyDeclarativeRules(currentPayload);
+                await setStoredAppliedVersion(cachedVer);
+            }
             await updateBadge(currentPayload);
         }
     }
     return currentPayload;
 }
 
-async function ensurePayload() {
-    if (currentPayload) return currentPayload;
-    return syncFromNative(false);
+function syncFromNative(force = false) {
+    if (activeSyncPromise) {
+        if (!force) return activeSyncPromise;
+        return activeSyncPromise.then(() => syncFromNative(true));
+    }
+    activeSyncPromise = performSync(force).finally(() => {
+        activeSyncPromise = null;
+    });
+    return activeSyncPromise;
+}
+
+async function ensurePayload(refreshIfStale = false) {
+    if (!currentPayload) {
+        return syncFromNative(false);
+    }
+    if (refreshIfStale && Date.now() - lastNativeSyncAt > 2000) {
+        return syncFromNative(false);
+    }
+    return currentPayload;
 }
 
 function getSiteStatus(payload, hostname) {
@@ -215,7 +328,8 @@ browser.runtime.onMessage.addListener((request, sender) => {
     if (!request || !request.action) return Promise.resolve({ ok: false });
 
     if (request.action === "getPageConfig") {
-        return ensurePayload().then((payload) => {
+        const isTopFrame = !sender || sender.frameId === 0;
+        return ensurePayload(isTopFrame).then((payload) => {
             const hostname = request.hostname || "";
             const site = getSiteStatus(payload, hostname);
             const active = Boolean(payload && payload.masterEnabled && !site.isPaused && !site.isBlocked);
@@ -300,4 +414,4 @@ browser.runtime.onMessage.addListener((request, sender) => {
 });
 
 // Initial sync on load
-syncFromNative(true);
+syncFromNative(false);

@@ -355,11 +355,20 @@ struct CustomSiteRule: Identifiable, Hashable, Codable, Sendable {
 
     static func isValidDomain(_ raw: String) -> Bool {
         let normalized = normalizeDomain(raw)
-        guard !normalized.isEmpty, normalized.contains("."), !normalized.contains(" ") else {
+        guard !normalized.isEmpty,
+              normalized.contains("."),
+              !normalized.contains(" "),
+              !normalized.contains(".."),
+              !normalized.hasPrefix("-"),
+              !normalized.hasSuffix("-") else {
             return false
         }
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-"))
-        return normalized.unicodeScalars.allSatisfy { allowed.contains($0) }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-")
+        guard normalized.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            return false
+        }
+        let labels = normalized.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { !$0.isEmpty && !$0.hasPrefix("-") && !$0.hasSuffix("-") }
     }
 }
 
