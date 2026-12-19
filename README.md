@@ -1,15 +1,15 @@
 # kicktheAD
 
-**Fast, private ad, tracker, and YouTube blocker for Safari on macOS.**
+**Fast, private ad, tracker, popunder, and YouTube blocker for Safari on macOS.**
 
-`kicktheAD` combines a native SwiftUI macOS companion app with a Manifest V3 Safari Web Extension powered by Safari's `declarativeNetRequest` engine, cosmetic CSS injection, and a YouTube ad-stripping/auto-skipping pipeline—all running locally on your Mac with zero browsing history collection.
+`kicktheAD` combines a native SwiftUI macOS companion app with a Manifest V3 Safari Web Extension powered by Safari's `declarativeNetRequest` engine, cosmetic CSS injection, a MAIN-world popunder/click-shield blocker, and a YouTube ad-stripping/auto-skipping pipeline—all running locally on your Mac with zero browsing history collection.
 
 ---
 
 ## Download & Install
 
 ### Option 1: Download Prebuilt App
-1. Go to [**Releases**](https://github.com/saicharanchillal/kicktheAD/releases/latest) and download **`kicktheAD-v1.0.0-macOS.zip`**.
+1. Go to [**Releases**](https://github.com/saicharanchillal/kicktheAD/releases/latest) and download **`kicktheAD-v1.1.0-macOS.zip`**.
 2. Unzip it and move **`kicktheAD.app`** into your **`/Applications`** folder.
 3. Open **kicktheAD** once so it compiles and syncs the rule payload to the shared App Group container.
    > **Gatekeeper note:** Prebuilt GitHub releases are signed with an Apple Development certificate rather than notarized with a Developer ID. If macOS blocks opening it on another Mac, right-click `kicktheAD.app` → **Open** (or allow it in **System Settings → Privacy & Security**), or build from source in Xcode with your own team.
@@ -52,6 +52,10 @@ Then copy `/tmp/kicktheAD-release-build/Build/Products/Release/kicktheAD.app` in
 - **Security & Resource Control:** Block Adult Sites, Block Mining, Block Custom Webfonts, Don't Load Images, Block JavaScript, Force HTTPS
 - **Updates & Sync:** Automatic Background Updates (every 6 hours + manual **Update Filters Now**) and optional iCloud Key-Value Sync *(requires a paid Apple Developer team with iCloud Key-Value Storage enabled)*
 
+### Popunder, Click-Hijack & In-Page Push Blocking
+- **Main-world popunder shield (`popup_blocker.js`):** Blocks unsolicited `window.open` popunders, synthetic `<a>.click()` / `<form>.submit()` new-tab hijacks, rotating ad-SDK script injections, and closed-Shadow-DOM floating ad cards.
+- **Invisible click-shield removal (`content.js` + `popup_blocker.js`):** Strips near-transparent (`opacity <= 0.15`) fullscreen clickjacking overlays and floating `"Ad"` / `"Sponsored"` popups before clicks get hijacked to ad tabs.
+
 ### YouTube Ad Blocking
 - **Main-world payload sanitization (`youtube_adblock.js`):** Strips `adPlacements`, `playerAds`, `adSlots`, and sponsored feed wrappers from `ytInitialPlayerResponse`, `ytInitialData`, and InnerTube `fetch`/`JSON.parse` responses at `document_start`.
 - **Network & cosmetic rules (`FilterRuleCatalog.swift`):** Blocks YouTube ad/tracking endpoints and hides companion banners, sidebar/feed sponsored cards, masthead promos, and player overlays while keeping skip controls functional.
@@ -89,7 +93,8 @@ kicktheAD/
     └── Resources/
         ├── manifest.json
         ├── background.js            # DNR rule sync & Safari popup state
-        ├── content.js               # Cosmetic CSS, scroll-lock fix, YT ad skipper
+        ├── content.js               # Cosmetic CSS, overlay cleanup, YT ad skipper
+        ├── popup_blocker.js         # MAIN-world popunder & click-shield blocker
         ├── youtube_adblock.js       # MAIN-world YouTube response sanitizer
         ├── anti_adblock.js          # Optional MAIN-world anti-adblock shim
         └── popup.{html,css,js}      # Safari toolbar popup UI
