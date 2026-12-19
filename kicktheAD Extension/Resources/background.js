@@ -4,11 +4,11 @@
 
 const NATIVE_HOST = "com.saicharan.kicktheAD.kicktheAD";
 const STORAGE_KEY = "kicktheAD_cached_payload";
-const APPLIED_VERSION_KEY = "kicktheAD_applied_version";
+const APPLIED_VERSION_KEY = "kicktheAD_applied_version_v2";
 const SYNC_ALARM = "kicktheAD_sync_alarm";
 
 let currentPayload = null;
-let lastAppliedVersion = null;
+let lastAppliedKey = null;
 let lastNativeSyncAt = 0;
 let activeSyncPromise = null;
 let sessionBlockedCount = 0;
@@ -191,22 +191,31 @@ async function updateBadge(payload) {
     }
 }
 
-async function getStoredAppliedVersion() {
-    if (lastAppliedVersion !== null) return lastAppliedVersion;
-    try {
-        const stored = await browser.storage.local.get(APPLIED_VERSION_KEY);
-        if (stored && typeof stored[APPLIED_VERSION_KEY] === "number") {
-            lastAppliedVersion = stored[APPLIED_VERSION_KEY];
-            return lastAppliedVersion;
-        }
-    } catch (_) {}
-    return -1;
+function getPayloadKey(payload) {
+    if (!payload) return "";
+    const ver = payload.version ?? 0;
+    const ruleCount = Array.isArray(payload.rules) ? payload.rules.length : 0;
+    const pausedCount = Array.isArray(payload.pausedDomains) ? payload.pausedDomains.length : 0;
+    const blockedCount = Array.isArray(payload.blockedDomains) ? payload.blockedDomains.length : 0;
+    return `${ver}:${ruleCount}:${pausedCount}:${blockedCount}:${payload.masterEnabled ? 1 : 0}`;
 }
 
-async function setStoredAppliedVersion(version) {
-    lastAppliedVersion = version;
+async function getStoredAppliedKey() {
+    if (lastAppliedKey !== null) return lastAppliedKey;
     try {
-        await browser.storage.local.set({ [APPLIED_VERSION_KEY]: version });
+        const stored = await browser.storage.local.get(APPLIED_VERSION_KEY);
+        if (stored && typeof stored[APPLIED_VERSION_KEY] === "string") {
+            lastAppliedKey = stored[APPLIED_VERSION_KEY];
+            return lastAppliedKey;
+        }
+    } catch (_) {}
+    return "";
+}
+
+async function setStoredAppliedKey(key) {
+    lastAppliedKey = key;
+    try {
+        await browser.storage.local.set({ [APPLIED_VERSION_KEY]: key });
     } catch (_) {}
 }
 
@@ -219,11 +228,11 @@ async function performSync(force) {
             currentPayload = payload;
             await browser.storage.local.set({ [STORAGE_KEY]: payload });
 
-            const appliedVer = await getStoredAppliedVersion();
-            const incomingVer = payload.version ?? 0;
-            if (force || incomingVer !== appliedVer) {
+            const appliedKey = await getStoredAppliedKey();
+            const incomingKey = getPayloadKey(payload);
+            if (force || incomingKey !== appliedKey) {
                 await applyDeclarativeRules(payload);
-                await setStoredAppliedVersion(incomingVer);
+                await setStoredAppliedKey(incomingKey);
             }
             await updateBadge(payload);
             return payload;
@@ -236,11 +245,11 @@ async function performSync(force) {
         const stored = await browser.storage.local.get(STORAGE_KEY);
         if (stored && stored[STORAGE_KEY]) {
             currentPayload = stored[STORAGE_KEY];
-            const appliedVer = await getStoredAppliedVersion();
-            const cachedVer = currentPayload.version ?? 0;
-            if (force || cachedVer !== appliedVer) {
+            const appliedKey = await getStoredAppliedKey();
+            const cachedKey = getPayloadKey(currentPayload);
+            if (force || cachedKey !== appliedKey) {
                 await applyDeclarativeRules(currentPayload);
-                await setStoredAppliedVersion(cachedVer);
+                await setStoredAppliedKey(cachedKey);
             }
             await updateBadge(currentPayload);
         }

@@ -37,13 +37,28 @@ enum FilterRuleCatalog {
         "zergnet.com", "content.ad", "dianomi.com", "ligatus.com", "plista.com",
         "googleads.g.doubleclick.net", "static.doubleclick.net", "pubads.g.doubleclick.net",
         "securepubads.g.doubleclick.net", "ade.googlesyndication.com",
-        "2mdn.net", "moatads.com", "innovid.com", "app-measurement.com"
+        "2mdn.net", "moatads.com", "innovid.com", "app-measurement.com",
+        "ad-maven.com", "admaven.com", "adcash.com", "acscdn.com", "alwingulla.com",
+        "notix.io", "richinfo.co", "tsyndicate.com", "realsrv.com", "magsrv.com",
+        "trafficstars.com", "adspyglass.com", "a-ads.com", "popmyads.com",
+        "onclickads.net", "onclkds.com", "onclickalgo.com", "deloplen.com",
+        "propu.sh", "pushame.com", "dolohen.com", "tzegilo.com", "whoursie.com",
+        "glizauab.net", "libtl.com", "nap5k.com", "pushwhy.com", "betteradsystem.com",
+        "popunder.net", "popmonetizer.net", "adreactor.com", "bebi.com", "bidvertiser.com",
+        "propellerclick.com", "onclasrv.com", "oclasrv.com", "unlockr.app",
+        "enaightdecipie.com", "ukankingwithea.com", "werefilledwit.org", "dyetcannotc.org",
+        "d7oc8z3lu6svo.cloudfront.net",
+        "wingsmob.com", "grop.net", "publishadmitchew.com", "portalfluently.com",
+        "mamshirt.com", "sowve.com", "cloudpiko.com", "nresystems.com"
     ]
 
     static let adURLPatterns: [String] = [
         "/pagead/", "/adsense/", "/doubleclick/", "/adserver/", "/banner_ads/",
         "/sponsored-content/", "/prebid.", "/gpt/pubads_impl", "/googlesyndication",
-        "/show_ads.", "/ad_banner", "/ads.js", "/ad-manager"
+        "/show_ads.", "/ad_banner", "/ads.js", "/ad-manager",
+        "?lzcod=", "&lzcod=", "/afu.php", "/popunder.", "/popunder/",
+        "/popads.", "/admaven", "/ad-maven", "/inpage_push", "/inpage-push",
+        "/inpagepush", "/vignette.min.js", "/sfp.js"
     ]
 
     // First-party YouTube/Google ad endpoints (no thirdParty restriction, no trailing '^' after path prefix).
@@ -87,7 +102,8 @@ enum FilterRuleCatalog {
         "pippio.com", "narrativ.com", "skimresources.com", "viglink.com", "redirectingat.com",
         "parsely.com", "quantcast.com", "comscore.com", "nielsen.com", "imrworldwide.com",
         "yadro.ru", "mc.yandex.ru", "counter.yadro.ru", "statcounter.com", "histats.com",
-        "piwik.pro", "matomo.cloud", "clicktale.net", "decibelinsight.net"
+        "piwik.pro", "matomo.cloud", "clicktale.net", "decibelinsight.net",
+        "openfpcdn.io", "m1.openfpcdn.io", "fpjs.dev"
     ]
 
     // MARK: - Safe Browsing (Known Malware / Phishing / Scam Patterns)
@@ -203,7 +219,9 @@ enum FilterRuleCatalog {
         ".mgid-widget", ".revcontent-widget", ".native-ad", ".leaderboard-ad", ".sidebar-ad",
         ".dfp-ad", "[data-ad-slot]", "[data-ad-unit]", "[data-testid=\"ad\"]",
         "iframe[src*=\"doubleclick.net\"]", "iframe[src*=\"googlesyndication.com\"]",
-        "iframe[src*=\"amazon-adsystem.com\"]", "iframe[id^=\"google_ads_iframe\"]"
+        "iframe[src*=\"amazon-adsystem.com\"]", "iframe[id^=\"google_ads_iframe\"]",
+        ".pum-overlay:has(.pum-redeem-label)", "iframe.jjfyuls",
+        "[class*=\"inpage-push\"]", "[id*=\"inpage-push\"]"
     ]
 
     static let cookieSelectors: [String] = [
@@ -565,14 +583,19 @@ enum FilterRuleCatalog {
                 for filter in youtubeAdURLFilters {
                     addURLFilterRule(urlFilter: filter, priority: 120, resourceTypes: subresourceTypes, category: GeneralOption.blockAds.title)
                 }
-                var combined = Set(adDomains)
+                let builtInAds = Set(adDomains)
+                for domain in builtInAds.sorted() {
+                    addDomainRule(domain: domain, priority: 100, resourceTypes: subresourceTypes, domainType: "thirdParty", category: GeneralOption.blockAds.title)
+                }
+                var remoteOnly = Set<String>()
                 if let remoteAds = remoteCache.domainsByKey["ads"] {
-                    combined.formUnion(remoteAds.prefix(1500))
+                    remoteOnly.formUnion(remoteAds.prefix(1500))
                 }
                 if let remoteEnglish = remoteCache.domainsByKey["lang_en"] {
-                    combined.formUnion(remoteEnglish.prefix(1000))
+                    remoteOnly.formUnion(remoteEnglish.prefix(1000))
                 }
-                for domain in combined.sorted() {
+                remoteOnly.subtract(builtInAds)
+                for domain in remoteOnly.sorted() {
                     addDomainRule(domain: domain, priority: 100, resourceTypes: subresourceTypes, domainType: "thirdParty", category: GeneralOption.blockAds.title)
                 }
                 cssSelectors.append(contentsOf: adSelectors)
@@ -590,22 +613,32 @@ enum FilterRuleCatalog {
 
             // Safe Browsing
             if config.isEnabled(.safeBrowsing) {
-                var combined = Set(malwareDomains)
-                if let remote = remoteCache.domainsByKey["malware"] {
-                    combined.formUnion(remote.prefix(700))
+                let builtInMalware = Set(malwareDomains)
+                for domain in builtInMalware.sorted() {
+                    addDomainRule(domain: domain, priority: 300, resourceTypes: ["main_frame", "sub_frame", "script", "xmlhttprequest"], category: GeneralOption.safeBrowsing.title)
                 }
-                for domain in combined.sorted() {
+                var remoteOnly = Set<String>()
+                if let remote = remoteCache.domainsByKey["malware"] {
+                    remoteOnly.formUnion(remote.prefix(700))
+                }
+                remoteOnly.subtract(builtInMalware)
+                for domain in remoteOnly.sorted() {
                     addDomainRule(domain: domain, priority: 300, resourceTypes: ["main_frame", "sub_frame", "script", "xmlhttprequest"], category: GeneralOption.safeBrowsing.title)
                 }
             }
 
             // Stop Tracking Scripts
             if config.isEnabled(.stopTrackingScripts) {
-                var combined = Set(trackingDomains)
-                if let remote = remoteCache.domainsByKey["tracking"] {
-                    combined.formUnion(remote.prefix(1100))
+                let builtInTracking = Set(trackingDomains)
+                for domain in builtInTracking.sorted() {
+                    addDomainRule(domain: domain, priority: 105, resourceTypes: ["script", "xmlhttprequest", "ping", "image", "sub_frame"], domainType: "thirdParty", category: GeneralOption.stopTrackingScripts.title)
                 }
-                for domain in combined.sorted() {
+                var remoteOnly = Set<String>()
+                if let remote = remoteCache.domainsByKey["tracking"] {
+                    remoteOnly.formUnion(remote.prefix(1100))
+                }
+                remoteOnly.subtract(builtInTracking)
+                for domain in remoteOnly.sorted() {
                     addDomainRule(domain: domain, priority: 105, resourceTypes: ["script", "xmlhttprequest", "ping", "image", "sub_frame"], domainType: "thirdParty", category: GeneralOption.stopTrackingScripts.title)
                 }
             }

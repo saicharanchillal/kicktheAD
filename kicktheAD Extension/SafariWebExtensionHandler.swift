@@ -316,10 +316,52 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                     "priority": 120,
                     "action": ["type": "block"],
                     "condition": ["urlFilter": "||youtube.com/youtubei/v1/player/ad_break"]
+                ],
+                [
+                    "id": 11,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||ad-maven.com^", "domainType": "thirdParty"]
+                ],
+                [
+                    "id": 12,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||popads.net^", "domainType": "thirdParty"]
+                ],
+                [
+                    "id": 13,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||propellerads.com^", "domainType": "thirdParty"]
+                ],
+                [
+                    "id": 14,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||adsterra.com^", "domainType": "thirdParty"]
+                ],
+                [
+                    "id": 15,
+                    "priority": 90,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "?lzcod="]
+                ],
+                [
+                    "id": 16,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||wingsmob.com^", "domainType": "thirdParty"]
+                ],
+                [
+                    "id": 17,
+                    "priority": 100,
+                    "action": ["type": "block"],
+                    "condition": ["urlFilter": "||grop.net^", "domainType": "thirdParty"]
                 ]
             ],
             "stats": [
-                "totalNetworkRules": 10,
+                "totalNetworkRules": 17,
                 "totalCSSSelectors": 17
             ]
         ]
